@@ -2,21 +2,16 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BROWSER_ENV, LOGIN_URL, PROVIDER_NAME, TOKEN_STORAGE_KEYS, USER_INFO_STORAGE_KEY } from "./context.mjs"
 
-const PROFILE_PREFIX = "magpie-chatexcel-"
 const START_TIMEOUT_MS = 30_000
 const LOGIN_TIMEOUT_MS = 5 * 60_000
+const CDP_TIMEOUT_MS = 10_000
 
-export function browserCandidates(environment = process.env, platformName = process.platform) {
+export function browserCandidates({ browserEnv, environment = process.env, platformName = process.platform } = {}) {
   const candidates = []
-  if (environment?.[BROWSER_ENV]) candidates.push(environment[BROWSER_ENV])
+  if (browserEnv && environment?.[browserEnv]) candidates.push(environment[browserEnv])
   if (platformName === "win32") {
-    const roots = [
-      environment.LOCALAPPDATA,
-      environment.PROGRAMFILES,
-      environment["PROGRAMFILES(X86)"],
-    ].filter(Boolean)
+    const roots = [environment.LOCALAPPDATA, environment.PROGRAMFILES, environment["PROGRAMFILES(X86)"]].filter(Boolean)
     for (const root of roots) {
       candidates.push(join(root, "Google", "Chrome", "Application", "chrome.exe"))
       candidates.push(join(root, "Microsoft", "Edge", "Application", "msedge.exe"))
@@ -36,55 +31,60 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-async function debugTargets(port) {
+async function readPageValue(port, siteFragment, expression) {
   const response = await fetch(`http://127.0.0.1:${port}/json`)
   if (!response.ok) throw new Error(`CDP /json 返回 HTTP ${response.status}`)
-  return response.json()
-}
+  const targets = await response.json()
+  const page =
+    targets.find((target) => target.type === "page" && String(target.url).includes(siteFragment)) ||
+    targets.find((target) => target.type === "page")
+  if (!page) return ""
 
-async function evaluateOnPage(page, expression) {
   const socket = new WebSocket(page.webSocketDebuggerUrl)
   await new Promise((resolve, reject) => {
     socket.addEventListener("open", resolve, { once: true })
     socket.addEventListener("error", () => reject(new Error("CDP WebSocket 连接失败")), { once: true })
   })
   try {
-    const result = await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error("CDP 读取超时")), 10_000)
+    const message = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("CDP 读取超时")), CDP_TIMEOUT_MS)
       socket.addEventListener("message", (event) => {
-        const message = JSON.parse(String(event.data))
-        if (message.id !== 1) return
+        const parsed = JSON.parse(String(event.data))
+        if (parsed.id !== 1) return
         clearTimeout(timer)
-        resolve(message)
+        resolve(parsed)
       })
       socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, returnByValue: true } }))
     })
-    return result?.result?.result?.value ?? ""
+    return message?.result?.result?.value ?? ""
   } finally {
     socket.close()
   }
 }
 
-const READ_EXPRESSION = `JSON.stringify({
-  token: ${JSON.stringify(TOKEN_STORAGE_KEYS)}.map((key) => localStorage.getItem(key)).find(Boolean) || "",
-  user: localStorage.getItem(${JSON.stringify(USER_INFO_STORAGE_KEY)}) || ""
-})`
-
 export async function browserLogin({
-  url = LOGIN_URL,
+  profilePrefix,
+  browserEnv,
+  loginUrl,
+  providerName,
+  siteFragment = "",
+  readExpression,
+  verifyToken = async () => ({ ok: true }),
+  signal,
   timeoutMs = LOGIN_TIMEOUT_MS,
   startTimeoutMs = START_TIMEOUT_MS,
   environment = process.env,
   platformName = process.platform,
   executablePath = "",
-  verifyToken = async () => ({ ok: true }),
-  signal,
 } = {}) {
-  const executable = executablePath || browserCandidates(environment, platformName)[0]
+  if (!profilePrefix || !loginUrl || !readExpression) throw new TypeError("缺少浏览器登录参数")
+  const executable = executablePath || browserCandidates({ browserEnv, environment, platformName })[0]
   if (!executable) {
-    return { type: "failed", error: `没有找到 Chromium 浏览器。装 Chrome / Edge，或设置 ${BROWSER_ENV}。` }
+    const hint = browserEnv ? `装 Chrome / Edge，或设置 ${browserEnv}。` : "装 Chrome / Edge 再试。"
+    return { type: "failed", error: `没有找到 Chromium 浏览器。${hint}` }
   }
-  const profile = mkdtempSync(join(tmpdir(), PROFILE_PREFIX))
+
+  const profile = mkdtempSync(join(tmpdir(), profilePrefix))
   const child = spawn(
     executable,
     [
@@ -99,7 +99,7 @@ export async function browserLogin({
       "--exclude-switches=enable-automation",
       "--no-proxy-server",
       "--lang=zh-CN",
-      url,
+      loginUrl,
     ],
     { stdio: "ignore", windowsHide: false },
   )
@@ -142,21 +142,17 @@ export async function browserLogin({
     while (Date.now() < deadline) {
       if (signal?.aborted) return { type: "failed", error: "登录已取消" }
       try {
-        const targets = await debugTargets(port)
-        const page =
-          targets.find((target) => target.type === "page" && String(target.url).includes("chatexcel.com")) ||
-          targets.find((target) => target.type === "page")
-        if (page) {
-          const raw = await evaluateOnPage(page, READ_EXPRESSION)
-          if (raw) {
-            const stored = JSON.parse(raw)
-            const token = String(stored.token ?? "").trim()
-            if (token && !rejected.has(token)) {
-              const verification = await verifyToken(token, { signal, userInfoText: stored.user })
-              if (verification?.ok) return { type: "success", access: token, metadata: verification.metadata ?? {} }
-              if (verification?.retryable) lastError = String(verification.message ?? "校验暂时失败")
-              else rejected.add(token)
+        const raw = await readPageValue(port, siteFragment, readExpression)
+        if (raw) {
+          const stored = JSON.parse(raw)
+          const token = String(stored.token ?? "").trim()
+          if (token && !rejected.has(token)) {
+            const verification = await verifyToken(token, { signal, storage: stored })
+            if (verification?.ok) {
+              return { type: "success", access: token, account: verification.account, metadata: verification.metadata ?? {} }
             }
+            if (verification?.retryable) lastError = String(verification.message ?? "校验暂时失败")
+            else rejected.add(token)
           }
         }
       } catch (error) {
@@ -164,7 +160,7 @@ export async function browserLogin({
       }
       await sleep(1000)
     }
-    return { type: "failed", error: lastError || `等待登录超时，请在弹出的浏览器里完成 ${PROVIDER_NAME} 登录。` }
+    return { type: "failed", error: lastError || `等待登录超时，请在浏览器里完成 ${providerName} 登录。` }
   } finally {
     await close()
   }

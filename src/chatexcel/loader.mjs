@@ -1,30 +1,17 @@
 import { readCredential } from "../account.mjs"
-import { MODEL_BASE, PROVIDER, PROVIDER_NAME } from "../context.mjs"
+import { errorResponse, parseJsonText, readJsonBody, ssePayloadsOfText } from "../http.mjs"
 import { noteCandidateQuota, noteCandidateSuccess, orderedCandidates } from "../credential-pool.mjs"
+import { MODEL_BASE, PROVIDER, PROVIDER_NAME } from "./context.mjs"
 
-function errorResponse(status, code, message) {
-  return new Response(JSON.stringify({ error: { type: "upstream_error", code, message } }), {
-    status,
-    headers: { "content-type": "application/json" },
-  })
-}
-
-function parseSseMessage(text) {
+function completionOfSse(text) {
   const content = []
   const reasoning = []
   let model = ""
   let finishReason = ""
   let usage = null
-  for (const line of text.split("\n")) {
-    if (!line.startsWith("data:")) continue
-    const payload = line.slice(5).trim()
-    if (!payload || payload === "[DONE]") continue
-    let parsed
-    try {
-      parsed = JSON.parse(payload)
-    } catch {
-      continue
-    }
+  for (const payload of ssePayloadsOfText(text)) {
+    const parsed = parseJsonText(payload)
+    if (!parsed) continue
     if (parsed.error) return { error: parsed.error }
     model ||= parsed.model ?? ""
     const choice = parsed.choices?.[0]
@@ -50,8 +37,7 @@ function quotaFailure(status, text) {
 
 export function loaderHook() {
   return async (getAuth) => {
-    const auth = await getAuth()
-    const current = readCredential(auth)
+    const current = readCredential(await getAuth())
     if (!current.accessToken) return {}
 
     return {
@@ -61,17 +47,10 @@ export function loaderHook() {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url
         if (!/\/chat\/completions\b/.test(url)) return fetch(input, init)
 
-        let wantsStream = false
-        let body = init?.body
-        if (typeof body === "string" || body instanceof Uint8Array) {
-          const text = typeof body === "string" ? body : new TextDecoder().decode(body)
-          try {
-            const parsed = JSON.parse(text)
-            wantsStream = parsed.stream === true
-            if (parsed.stream !== true) parsed.stream = true
-            body = JSON.stringify(parsed)
-          } catch {}
-        }
+        const parsed = readJsonBody(init)
+        if (!parsed) return errorResponse(400, "invalid_request", "请求体不是合法 JSON")
+        const wantsStream = parsed.stream === true
+        const body = JSON.stringify({ ...parsed, stream: true })
 
         const candidates = orderedCandidates(PROVIDER, current)
         let lastQuotaText = ""
@@ -106,19 +85,27 @@ export function loaderHook() {
             return upstream
           }
 
-          const text = await upstream.text()
-          const message = parseSseMessage(text)
-          if (message?.error && /quota|积分不足/i.test(String(message.error.message ?? ""))) {
-            lastQuotaText = String(message.error.message ?? "")
-            continue
+          const completion = completionOfSse(await upstream.text())
+          if (completion.error) {
+            const message = String(completion.error.message ?? completion.error)
+            if (/quota|积分不足/i.test(message)) {
+              lastQuotaText = message
+              noteCandidateQuota(candidate.accessToken)
+              continue
+            }
+            return errorResponse(502, "upstream_error", message)
           }
           noteCandidateSuccess(PROVIDER, candidate.accessToken)
-          return new Response(JSON.stringify(message), {
+          return new Response(JSON.stringify(completion), {
             status: 200,
             headers: { "content-type": "application/json" },
           })
         }
-        return errorResponse(402, "quota_exceeded", `${PROVIDER_NAME} 积分不足，已尝试 ${candidates.length} 个账号。${lastQuotaText.slice(0, 120)}`)
+        return errorResponse(
+          402,
+          "quota_exceeded",
+          `${PROVIDER_NAME} 积分不足，已尝试 ${candidates.length} 个账号。${lastQuotaText.slice(0, 120)}`,
+        )
       },
     }
   }

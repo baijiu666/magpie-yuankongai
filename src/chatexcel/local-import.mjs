@@ -9,12 +9,12 @@ const TOKEN_PATTERNS = [
 ]
 
 const USER_ID_PATTERNS = [/"id"\s*:\s*(\d{3,})/u, /"user_id"\s*:\s*(\d{3,})/u]
-const EMAIL_PATTERNS = [/"email"\s*:\s*"([^"]+)"/u]
+const EMAIL_PATTERN = /"email"\s*:\s*"([^"]+)"/u
 
 export const LOCAL_IMPORT_HINT =
   `先打开并登录 ${PROVIDER_NAME} 桌面端，再点「从本机导入」；也可以改用「浏览器登录」。`
 
-export function localDataRoots(environment = process.env, platformName = process.platform) {
+function localDataRoots(environment = process.env, platformName = process.platform) {
   if (platformName === "win32") {
     return [environment.APPDATA, environment.LOCALAPPDATA].filter(Boolean).map((root) => join(root, APP_DATA_DIR))
   }
@@ -24,7 +24,7 @@ export function localDataRoots(environment = process.env, platformName = process
   return [join(environment.XDG_CONFIG_HOME ?? join(homedir(), ".config"), APP_DATA_DIR)]
 }
 
-export function levelDbDirectories(environment = process.env, platformName = process.platform) {
+function levelDbDirectories(environment = process.env, platformName = process.platform) {
   return localDataRoots(environment, platformName).map((root) => join(root, "Local Storage", "leveldb"))
 }
 
@@ -40,7 +40,7 @@ function firstMatch(patterns, text) {
   return ""
 }
 
-export function tokensFromText(text) {
+function tokensFromText(text) {
   const tokens = []
   for (const pattern of TOKEN_PATTERNS) {
     for (const match of text.matchAll(pattern)) {
@@ -73,7 +73,7 @@ export function importLocalCredentials({ environment = process.env, platformName
       }
       for (const text of textVariants(buffer)) {
         userId ||= firstMatch(USER_ID_PATTERNS, text)
-        email ||= firstMatch(EMAIL_PATTERNS, text)
+        email ||= firstMatch([EMAIL_PATTERN], text)
         for (const token of tokensFromText(text)) {
           if (credentials.some((credential) => credential.token === token)) continue
           credentials.push({ token, label: email || `本机 ${PROVIDER_NAME}`, source: "leveldb" })

@@ -7,7 +7,7 @@
 | 渠道 | provider | 登录方式 | 模型 |
 |---|---|---|---|
 | 酷表 ChatExcel | `chatexcel` | 浏览器登录、从本机导入 | `deepseek-v4.1-flash` |
-| E2Sci | `e2sci` | 浏览器登录 | `e2sci-default` |
+| E2Sci | `e2sci` | 浏览器登录 | `deepseek-v4-flash-0731` |
 
 ## 酷表 ChatExcel
 
@@ -27,6 +27,15 @@
 ```bash
 magpie plugin add D:\AI\magpie\magpie-yuankongai
 ```
+
+## 开发
+
+```bash
+npm test   # node:test，全部使用 mock，不需要网络
+npm run check
+```
+
+渠道元数据（名称、官网、并发、图标、签到额度）都在 `package.json` 的 `magpie.providers`。
 
 ## 许可
 

@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
-const STORE_PATH = join(homedir(), ".config", "magpie", "plugin-auth.json")
+const configHome = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+const STORE_PATH = join(configHome, "magpie", "plugin-auth.json")
 const QUOTA_COOLDOWN_MS = 5 * 60_000
 const STORE_CACHE_MS = 15_000
 const MAX_COOLDOWN_KEYS = 64
@@ -25,17 +26,17 @@ function readStore() {
   return cachedStore
 }
 
-export function credentialCandidates(provider, current) {
+function credentialCandidates(provider, current) {
   const result = []
   const seen = new Set()
   const add = (entry) => {
-    const accessToken = String(entry?.access ?? entry?.key ?? "").trim()
+    const accessToken = String(entry?.accessToken ?? entry?.access ?? entry?.key ?? "").trim()
     if (!accessToken || seen.has(accessToken)) return
     seen.add(accessToken)
     result.push({
       accessToken,
-      userId: String(entry?.metadata?.userId ?? entry?.metadata?.id ?? entry?.uid ?? "").trim(),
-      email: String(entry?.metadata?.email ?? "").trim(),
+      userId: String(entry?.userId ?? entry?.metadata?.userId ?? entry?.metadata?.id ?? entry?.uid ?? "").trim(),
+      email: String(entry?.email ?? entry?.metadata?.email ?? "").trim(),
     })
   }
   add(current)

@@ -1,5 +1,16 @@
 # 更新记录
 
+## 0.2.8 — 2026-12-06
+
+- 合并重复实现：浏览器 CDP 登录、积分账号接口、模型表、配置/模型/额度/签到/登录方法都收进共享模块；删除 `e2sci/account.mjs`、`e2sci/browser-login.mjs`、`e2sci/hooks.mjs`、`hooks/*` 等重复文件。
+- 修复账号回退漏掉当前登录账号：`readCredential` 给的是 `accessToken`，候选池只认 `access/key`，导致当前账号从未参与回退。
+- 修复 E2Sci 流式只收到 `turn_snapshot` 时正文丢失；`llm_message`、`turn_snapshot`、`final_response` 统一按兜底处理。
+- ChatExcel 非配额错误帧不再以 200 返回 `{error}`，改为 502。
+- 浏览器登录成功后不再重复校验一次 token，少一次账号接口请求。
+- 图标与每日签到额度移入 `package.json` 的 `magpie.providers.<id>`；渠道元数据仍只在一处。
+- 删除未使用的 `readDailyReward`、`accountFromUserInfo`、`_internal` 与多余导出。
+- 新增 22 个回归测试与 `npm run check`。
+
 ## 0.2.7 — 2026-12-05
 
 - 账号回退的额度冷却 Map 增加过期清理与 64 键上限，避免长期运行后按 token 累积

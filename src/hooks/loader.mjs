@@ -1,5 +1,5 @@
 import { readCredential } from "../account.mjs"
-import { MODEL_BASE, PROVIDER } from "../context.mjs"
+import { MODEL_BASE, PROVIDER, PROVIDER_NAME } from "../context.mjs"
 import { noteCandidateQuota, noteCandidateSuccess, orderedCandidates } from "../credential-pool.mjs"
 
 function errorResponse(status, code, message) {
@@ -118,7 +118,7 @@ export function loaderHook() {
             headers: { "content-type": "application/json" },
           })
         }
-        return errorResponse(402, "quota_exceeded", `ChatExcel 积分不足，已尝试 ${candidates.length} 个账号。${lastQuotaText.slice(0, 120)}`)
+        return errorResponse(402, "quota_exceeded", `${PROVIDER_NAME} 积分不足，已尝试 ${candidates.length} 个账号。${lastQuotaText.slice(0, 120)}`)
       },
     }
   }

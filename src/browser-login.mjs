@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { BROWSER_ENV, LOGIN_URL, TOKEN_STORAGE_KEYS, USER_INFO_STORAGE_KEY } from "./context.mjs"
+import { BROWSER_ENV, LOGIN_URL, PROVIDER_NAME, TOKEN_STORAGE_KEYS, USER_INFO_STORAGE_KEY } from "./context.mjs"
 
 const PROFILE_PREFIX = "magpie-chatexcel-"
 const START_TIMEOUT_MS = 30_000
@@ -164,7 +164,7 @@ export async function browserLogin({
       }
       await sleep(1000)
     }
-    return { type: "failed", error: lastError || "等待登录超时，请在弹出的浏览器里完成 ChatExcel 登录。" }
+    return { type: "failed", error: lastError || `等待登录超时，请在弹出的浏览器里完成 ${PROVIDER_NAME} 登录。` }
   } finally {
     await close()
   }

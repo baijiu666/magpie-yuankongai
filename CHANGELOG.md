@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.2.6 — 2026-12-05
+
+- 渠道元数据集中到 `package.json` 的 `magpie.providers`：渠道 ID、显示名、官网、并发都在一处；代码只读这份清单，改名字不再搜全仓
+- ChatExcel 与 E2Sci 的登录提示、错误文案、账号回退名都使用清单里的渠道名，不再写死
+- 两个渠道的 provider 配置合并为同一个 `configureProvider`，`name/website/api/models` 只传一次；E2Sci 积分百分比计算去掉恒真条件
+- E2Sci 流式请求改为边读上游 SSE 边转发 OpenAI SSE，不再等整段回答结束才返回；首包时间从整段完成时间降到首个 `llm_token`
+- E2Sci 多图上传改为并行；仍按原顺序提交 `input_file_ids`
+
 ## 0.2.5 — 2026-12-04
 
 - ChatExcel 账号自动回退：首选账号积分不足时，按 `plugin-auth.json` 里同 provider 的其它账号依次重试，不再直接报 402。实测首选 0 积分、次选 1264 积分，返回 200。

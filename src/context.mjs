@@ -1,5 +1,10 @@
-export const PROVIDER = "chatexcel"
-export const PROVIDER_NAME = "酷表 ChatExcel"
+import { providerManifest } from "./manifest.mjs"
+
+const provider = providerManifest("chatexcel")
+
+export const PROVIDER = provider.id
+export const PROVIDER_NAME = provider.name
+export const PROVIDER_WEBSITE = provider.website
 
 export const WEB_BASE = "https://www.chatexcel.com"
 export const LOGIN_URL = `${WEB_BASE}/login`

@@ -1,5 +1,10 @@
-export const PROVIDER = "e2sci"
-export const PROVIDER_NAME = "E2Sci"
+import { providerManifest } from "../manifest.mjs"
+
+const provider = providerManifest("e2sci")
+
+export const PROVIDER = provider.id
+export const PROVIDER_NAME = provider.name
+export const PROVIDER_WEBSITE = provider.website
 export const WEB_BASE = "https://www.e2sci.com"
 export const API_BASE = `${WEB_BASE}/api`
 export const AGENT_BASE = `${WEB_BASE}/agent`

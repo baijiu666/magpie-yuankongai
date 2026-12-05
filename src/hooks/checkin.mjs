@@ -1,10 +1,11 @@
 import { claimDailyReward, readCredential } from "../account.mjs"
+import { PROVIDER_NAME } from "../context.mjs"
 
 export function checkinHook() {
   return async (getAuth) => {
     const auth = await getAuth()
     const credential = readCredential(auth)
-    if (!credential.accessToken) return { outcome: "failed", message: "ChatExcel 未登录", signIn: "expired" }
+    if (!credential.accessToken) return { outcome: "failed", message: `${PROVIDER_NAME} 未登录`, signIn: "expired" }
     try {
       const result = await claimDailyReward(credential)
       if (!result.ok) return { outcome: "failed", message: result.error }

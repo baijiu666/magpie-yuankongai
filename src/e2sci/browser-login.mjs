@@ -2,7 +2,7 @@ import { spawn } from "node:child_process"
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { LOGIN_URL } from "./context.mjs"
+import { LOGIN_URL, PROVIDER_NAME } from "./context.mjs"
 
 const PROFILE_PREFIX = "magpie-e2sci-"
 const START_TIMEOUT_MS = 30_000
@@ -150,7 +150,7 @@ export async function browserLogin({
       }
       await sleep(1000)
     }
-    return { type: "failed", error: lastError || "等待登录超时，请在浏览器里完成 E2SCI 登录。" }
+    return { type: "failed", error: lastError || `等待登录超时，请在浏览器里完成 ${PROVIDER_NAME} 登录。` }
   } finally {
     await close()
   }

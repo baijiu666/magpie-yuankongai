@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
-import { APP_DATA_DIR } from "./context.mjs"
+import { APP_DATA_DIR, PROVIDER_NAME } from "./context.mjs"
 
 const TOKEN_PATTERNS = [
   /"access_token"\s*:\s*"([A-Za-z0-9._~-]{16,})"/gu,
@@ -12,7 +12,7 @@ const USER_ID_PATTERNS = [/"id"\s*:\s*(\d{3,})/u, /"user_id"\s*:\s*(\d{3,})/u]
 const EMAIL_PATTERNS = [/"email"\s*:\s*"([^"]+)"/u]
 
 export const LOCAL_IMPORT_HINT =
-  "先打开并登录 ChatExcel 桌面端，再点「从本机导入」；也可以改用「浏览器登录」。"
+  `先打开并登录 ${PROVIDER_NAME} 桌面端，再点「从本机导入」；也可以改用「浏览器登录」。`
 
 export function localDataRoots(environment = process.env, platformName = process.platform) {
   if (platformName === "win32") {
@@ -76,7 +76,7 @@ export function importLocalCredentials({ environment = process.env, platformName
         email ||= firstMatch(EMAIL_PATTERNS, text)
         for (const token of tokensFromText(text)) {
           if (credentials.some((credential) => credential.token === token)) continue
-          credentials.push({ token, label: email || "本机 ChatExcel", source: "leveldb" })
+          credentials.push({ token, label: email || `本机 ${PROVIDER_NAME}`, source: "leveldb" })
         }
       }
     }

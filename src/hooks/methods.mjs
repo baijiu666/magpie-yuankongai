@@ -1,7 +1,7 @@
 import { browserLogin } from "../browser-login.mjs"
 import { fetchUserInfo } from "../account.mjs"
 import { importLocalCredentials, LOCAL_IMPORT_HINT } from "../local-import.mjs"
-import { LOGIN_URL } from "../context.mjs"
+import { LOGIN_URL, PROVIDER_NAME } from "../context.mjs"
 
 function successResult(token, account, source, userInfoText) {
   let userId = account?.id ?? ""
@@ -13,7 +13,7 @@ function successResult(token, account, source, userInfoText) {
   return {
     type: "success",
     access: token,
-    accountId: account?.email || account?.name || String(userId || "ChatExcel"),
+    accountId: account?.email || account?.name || String(userId || PROVIDER_NAME),
     metadata: {
       userId: String(userId || ""),
       email: String(account?.email ?? ""),
@@ -49,7 +49,7 @@ export function methodsHook() {
         url: LOGIN_URL,
         method: "auto",
         opened: true,
-        instructions: "在弹出的浏览器里登录 ChatExcel。登录成功后窗口会自动关闭。",
+        instructions: `在弹出的浏览器里登录 ${PROVIDER_NAME}。登录成功后窗口会自动关闭。`,
         async callback(_value, { signal } = {}) {
           const result = await browserLogin({ url: LOGIN_URL, verifyToken, signal })
           if (result.type !== "success") return { type: "failed", error: result.error }
@@ -66,7 +66,7 @@ export function methodsHook() {
         url: "",
         method: "auto",
         opened: true,
-        instructions: "正在读取本机 ChatExcel 登录态…",
+        instructions: `正在读取本机 ${PROVIDER_NAME} 登录态…`,
         async callback(_value, { signal } = {}) {
           const imported = importLocalCredentials()
           if (!imported.ok && imported.credentials.length === 0) {
@@ -79,7 +79,7 @@ export function methodsHook() {
               return successResult(credential.token, verification.account, credential.source)
             }
           }
-          return { type: "failed", error: "本机 ChatExcel 登录态已过期，请改用「浏览器登录」。" }
+          return { type: "failed", error: `本机 ${PROVIDER_NAME} 登录态已过期，请改用「浏览器登录」。` }
         },
       }),
     },

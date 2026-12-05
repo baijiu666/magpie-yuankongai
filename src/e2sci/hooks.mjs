@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { browserLogin } from "./browser-login.mjs"
 import { fetchUserInfo, readCredential } from "./account.mjs"
-import { API_BASE, AGENT_BASE, LOGIN_URL, MODEL_ID, modelsTable, PROVIDER, PROVIDER_NAME, WEB_BASE } from "./context.mjs"
+import { configureProvider } from "../hooks/config.mjs"
+import { API_BASE, AGENT_BASE, LOGIN_URL, MODEL_ID, modelsTable, PROVIDER, PROVIDER_NAME, PROVIDER_WEBSITE, WEB_BASE } from "./context.mjs"
 
 function errorResponse(status, code, message) {
   return new Response(JSON.stringify({ error: { type: "upstream_error", code, message } }), {
@@ -12,17 +13,13 @@ function errorResponse(status, code, message) {
 
 export function configHook() {
   return async (providerConfig) => {
-    providerConfig.provider ??= {}
-    const existing = providerConfig.provider[PROVIDER] && typeof providerConfig.provider[PROVIDER] === "object"
-      ? providerConfig.provider[PROVIDER]
-      : {}
-    providerConfig.provider[PROVIDER] = {
-      ...existing,
-      name: existing.name || PROVIDER_NAME,
-      npm: existing.npm || "@ai-sdk/openai-compatible",
-      api: existing.api || API_BASE,
-      models: { ...modelsTable(), ...(existing.models ?? {}) },
-    }
+    configureProvider(providerConfig, {
+      id: PROVIDER,
+      name: PROVIDER_NAME,
+      website: PROVIDER_WEBSITE,
+      api: API_BASE,
+      models: modelsTable(),
+    })
   }
 }
 
@@ -65,14 +62,14 @@ export function methodsHook() {
         url: LOGIN_URL,
         method: "auto",
         opened: true,
-        instructions: "在弹出的浏览器里登录 E2SCI。登录成功后窗口会自动关闭。",
+        instructions: `在弹出的浏览器里登录 ${PROVIDER_NAME}。登录成功后窗口会自动关闭。`,
         async callback(_value, { signal } = {}) {
           const result = await browserLogin({ url: LOGIN_URL, verifyToken, signal })
           if (result.type !== "success") return { type: "failed", error: result.error }
           return {
             type: "success",
             access: result.access,
-            accountId: String(result.metadata?.email || result.metadata?.userId || "E2SCI"),
+            accountId: String(result.metadata?.email || result.metadata?.userId || PROVIDER_NAME),
             metadata: result.metadata,
           }
         },
@@ -84,16 +81,17 @@ export function methodsHook() {
 export function usageHook() {
   return async (getAuth) => {
     const credential = readCredential(await getAuth())
-    if (!credential.accessToken) return { error: "未登录 E2SCI" }
+    if (!credential.accessToken) return { error: `未登录 ${PROVIDER_NAME}` }
     const result = await fetchUserInfo(credential)
     if (!result.ok) return { error: result.error }
     const data = result.data
     const remaining = Number(data.remaining_points ?? 0)
     const total = Math.max(1, Number(data.available_points ?? remaining))
+    const used = Math.min(100, Math.max(0, ((total - remaining) / total) * 100))
     return {
       plan: data.is_vip ? "VIP" : "免费",
       user: String(data.email || data.name || ""),
-      windows: [{ name: "积分", used: Math.min(100, Math.max(1, total) === total ? ((total - remaining) / total) * 100 : 0), limit: total, amount: Math.max(0, total - remaining), unit: "积分", display: `剩余 ${remaining} 积分` }],
+      windows: [{ name: "积分", used, limit: total, amount: Math.max(0, total - remaining), unit: "积分", display: `剩余 ${remaining} 积分` }],
     }
   }
 }
@@ -160,10 +158,9 @@ function imageBuffer(url) {
 }
 
 async function uploadImages({ credential, sessionId, images, signal }) {
-  const fileIds = []
-  for (const [index, url] of images.entries()) {
+  const uploads = images.map(async (url, index) => {
     const buffer = imageBuffer(url)
-    if (!buffer) continue
+    if (!buffer) return null
     const form = new FormData()
     form.append("uid", credential.userId)
     form.append("access_token", credential.accessToken)
@@ -180,9 +177,93 @@ async function uploadImages({ credential, sessionId, images, signal }) {
     } catch {}
     const fileId = payload?.data?.files?.[0]?.file_id
     if (!fileId) throw new Error(`图片上传失败：${text.slice(0, 200)}`)
-    fileIds.push(fileId)
-  }
-  return fileIds
+    return fileId
+  })
+  return (await Promise.all(uploads)).filter(Boolean)
+}
+
+const encoder = new TextEncoder()
+
+function sseChunk(model, delta, finishReason = null) {
+  return `data: ${JSON.stringify({ model, choices: [{ index: 0, delta, finish_reason: finishReason }] })}\n\n`
+}
+
+function streamEvents(eventsResponse, model, signal) {
+  const reader = eventsResponse.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let contentSent = false
+  let reasoningSent = false
+  let finished = false
+  return new Response(new ReadableStream({
+    async start(controller) {
+      const send = (delta, finishReason = null) => {
+        if (finished) return
+        controller.enqueue(encoder.encode(sseChunk(model, delta, finishReason)))
+      }
+      const finish = () => {
+        if (finished) return
+        send({}, "stop")
+        finished = true
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"))
+        controller.close()
+      }
+      try {
+        for (;;) {
+          const { value, done } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          let index
+          while ((index = buffer.indexOf("\n")) >= 0) {
+            const line = buffer.slice(0, index).replace(/\r$/, "")
+            buffer = buffer.slice(index + 1)
+            if (!line.startsWith("data:")) continue
+            const payload = line.slice(5).trim()
+            if (!payload || payload === "[DONE]") continue
+            let event
+            try { event = JSON.parse(payload) } catch { continue }
+            if (event.type === "llm_thinking_token" && typeof event.content === "string") {
+              reasoningSent = true
+              send({ reasoning_content: event.content })
+            } else if (event.type === "llm_token" && typeof event.content === "string") {
+              contentSent = true
+              send({ content: event.content })
+            } else if (event.type === "llm_message") {
+              if (!reasoningSent && typeof event.thinking_content === "string" && event.thinking_content) {
+                reasoningSent = true
+                send({ reasoning_content: event.thinking_content })
+              }
+              if (!contentSent && typeof event.content === "string" && event.content) {
+                contentSent = true
+                send({ content: event.content })
+              }
+            } else if (event.type === "final_response" && !contentSent && typeof event.content === "string") {
+              contentSent = true
+              send({ content: event.content })
+            } else if (event.type === "error" || event.type === "failed") {
+              send({ content: `\n[${PROVIDER_NAME} 错误] ${String(event.message ?? event.msg ?? "任务失败")}` })
+              finish()
+            } else if (event.type === "done") {
+              finish()
+            }
+          }
+        }
+        finish()
+      } catch (error) {
+        if (signal?.aborted) {
+          try { controller.error(error) } catch {}
+          return
+        }
+        try {
+          send({ content: `\n[${PROVIDER_NAME} 错误] ${String(error?.message ?? error)}` })
+          finish()
+        } catch {}
+      } finally {
+        try { reader.releaseLock() } catch {}
+      }
+    },
+    cancel() { reader.cancel().catch(() => {}) },
+  }), { status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" } })
 }
 
 export function loaderHook() {
@@ -223,7 +304,7 @@ export function loaderHook() {
         } catch {}
         const sessionId = sessionPayload?.data?.session_id
         if (!sessionResponse.ok || !sessionId) {
-          return errorResponse(502, "e2sci_session_failed", `E2SCI 创建会话失败：${sessionText.slice(0, 300)}`)
+          return errorResponse(502, "e2sci_session_failed", `${PROVIDER_NAME} 创建会话失败：${sessionText.slice(0, 300)}`)
         }
 
         let fileIds = []
@@ -255,19 +336,24 @@ export function loaderHook() {
         } catch {}
         const turn = turnPayload?.data
         if (!turnResponse.ok || !turn?.events_url) {
-          return errorResponse(turnResponse.status === 401 ? 401 : 502, "e2sci_failed", `E2SCI 创建任务失败：${turnText.slice(0, 300)}`)
+          return errorResponse(turnResponse.status === 401 ? 401 : 502, "e2sci_failed", `${PROVIDER_NAME} 创建任务失败：${turnText.slice(0, 300)}`)
         }
         const eventsUrl = String(turn.events_url).startsWith("http") ? turn.events_url : `${WEB_BASE}${turn.events_url}`
         const eventsResponse = await fetch(`${eventsUrl}?uid=${encodeURIComponent(credential.userId)}&access_token=${encodeURIComponent(credential.accessToken)}`, {
           headers: { accept: "text/event-stream" },
           signal: init?.signal,
         })
+        if (!eventsResponse.ok) {
+          const text = await eventsResponse.text().catch(() => "")
+          return errorResponse(502, "e2sci_events_failed", `${PROVIDER_NAME} 事件流失败：HTTP ${eventsResponse.status}${text ? ` ${text.slice(0, 200)}` : ""}`)
+        }
+        const model = String(body.model || MODEL_ID)
+        if (body.stream === true && eventsResponse.body) return streamEvents(eventsResponse, model, init?.signal)
         const eventsText = await eventsResponse.text()
         const result = parseEvents(eventsText)
         if (result.error) {
-          return errorResponse(502, "e2sci_error", String(result.error.message ?? result.error.msg ?? "E2SCI 任务失败"))
+          return errorResponse(502, "e2sci_error", String(result.error.message ?? result.error.msg ?? `${PROVIDER_NAME} 任务失败`))
         }
-        const model = String(body.model || MODEL_ID)
         if (body.stream === true) {
           const frames = []
           if (result.reasoning) frames.push(`data: ${JSON.stringify({ model, choices: [{ index: 0, delta: { reasoning_content: result.reasoning } }] })}\n\n`)

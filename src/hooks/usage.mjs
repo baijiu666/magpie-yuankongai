@@ -1,10 +1,11 @@
 import { fetchUserInfo, readCredential } from "../account.mjs"
+import { PROVIDER_NAME } from "../context.mjs"
 
 export function usageHook() {
   return async (getAuth) => {
     const auth = await getAuth()
     const credential = readCredential(auth)
-    if (!credential.accessToken) return { error: "未登录 ChatExcel" }
+    if (!credential.accessToken) return { error: `未登录 ${PROVIDER_NAME}` }
     const result = await fetchUserInfo(credential)
     if (!result.ok) return { error: result.error }
     const data = result.data

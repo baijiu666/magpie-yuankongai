@@ -5,6 +5,7 @@ import { join } from "node:path"
 const STORE_PATH = join(homedir(), ".config", "magpie", "plugin-auth.json")
 const QUOTA_COOLDOWN_MS = 5 * 60_000
 const STORE_CACHE_MS = 15_000
+const MAX_COOLDOWN_KEYS = 64
 
 let cachedStore = null
 let cachedAt = 0
@@ -61,5 +62,10 @@ export function noteCandidateSuccess(provider, accessToken) {
 }
 
 export function noteCandidateQuota(accessToken) {
-  quotaUntil.set(accessToken, Date.now() + QUOTA_COOLDOWN_MS)
+  const now = Date.now()
+  for (const [token, until] of quotaUntil) if (until <= now) quotaUntil.delete(token)
+  if (!quotaUntil.has(accessToken) && quotaUntil.size >= MAX_COOLDOWN_KEYS) {
+    quotaUntil.delete(quotaUntil.keys().next().value)
+  }
+  quotaUntil.set(accessToken, now + QUOTA_COOLDOWN_MS)
 }

@@ -11,7 +11,9 @@ export const WEB_BASE = "https://www.e2sci.com"
 export const API_BASE = `${WEB_BASE}/api`
 export const AGENT_BASE = `${WEB_BASE}/agent`
 export const LOGIN_URL = `${WEB_BASE}/app`
-export const MODEL_ID = "deepseek-v4-flash-0731"
+// 2026-12-07 probe: E2Sci turn events report model=deepseek-v4.1-flash-261017
+// for both an omitted and a deliberately fake model parameter, so this only fixes the exposed label.
+export const MODEL_ID = "deepseek-v4.1-flash-261017"
 export const BROWSER_ENV = "E2SCI_BROWSER"
 export const SITE_FRAGMENT = "e2sci.com"
 

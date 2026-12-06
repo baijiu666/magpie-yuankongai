@@ -56,17 +56,17 @@ for (const file of walk(ROOT)) {
   }
 }
 
+const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).magpie
 const chatexcel = await ChatExcelAuthPlugin()
 const e2sci = await E2SciAuthPlugin()
 if (chatexcel.auth.provider !== "chatexcel") failures.push("ChatExcel provider id 不符")
 if (e2sci.auth.provider !== "e2sci") failures.push("E2Sci provider id 不符")
 if (!chatexcel.auth.icon || !e2sci.auth.icon) failures.push("provider 图标缺失")
-if (chatexcel.auth.maxConcurrency !== 20) failures.push("ChatExcel 并发不是 20")
-if (e2sci.auth.maxConcurrency !== 10) failures.push("E2Sci 并发不是 10")
+if (chatexcel.auth.maxConcurrency !== manifest.providers?.chatexcel?.maxConcurrency) failures.push("ChatExcel 并发与清单不一致")
+if (e2sci.auth.maxConcurrency !== manifest.providers?.e2sci?.maxConcurrency) failures.push("E2Sci 并发与清单不一致")
 if (Object.keys(await chatexcel.provider.models()).length !== 1) failures.push("ChatExcel 模型数量不是 1")
 if (Object.keys(await e2sci.provider.models()).length !== 1) failures.push("E2Sci 模型数量不是 1")
 
-const manifest = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).magpie
 for (const id of ["chatexcel", "e2sci"]) {
   const provider = manifest.providers?.[id]
   if (!provider) failures.push(`package.json 缺少 magpie.providers.${id}`)
